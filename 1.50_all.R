@@ -676,7 +676,7 @@ parse_var <- function(v) {
   data.table(field_id = tolower(fi), instance = ii, array = aa)
 }
 
-#补充开始
+# Extended helper to enrich category hints used downstream for reporting
 category_hint_of <- function(field_id) {
   if (is.na(field_id)) return("other")
   if (grepl("^p23[4-6]", field_id)) return("nmr_biomarker")    # Nightingale NMR panel
@@ -947,7 +947,11 @@ nmr_dict_base <- unique(field_master[category_hint == "nmr_biomarker",
 setorder(nmr_dict_base, field_id_num, na.last = TRUE)
 
 # ===================== Merge metabolite_annotation.csv Info =====================
-new_dict_path <- "/Users/seanmacmini/Documents/UKB_Fiber_PA_Study/02_data_dict/metabolite_annotation.csv"
+# Allow overriding the annotation dictionary path via environment variable;
+# default to AUX_DIR to keep repository-relative layouts working.
+env_dict_path <- Sys.getenv("METABOLITE_ANNOTATION_PATH", unset = NA_character_)
+default_dict_path <- file.path(AUX_DIR, "metabolite_annotation.csv")
+new_dict_path <- if (!is.na(env_dict_path) && nzchar(env_dict_path)) env_dict_path else default_dict_path
 nmr_dict_enhanced <- copy(nmr_dict_base) # Start with the base dictionary
 
 if (file.exists(new_dict_path)) {
@@ -960,8 +964,8 @@ if (file.exists(new_dict_path)) {
   
   if (!is.null(meta_anno) && nrow(meta_anno) > 0) {
     setDT(meta_anno)
-    # Ensure lowercase names for safety, though check script confirmed mostly lowercase
-    setnames(meta_anno, tolower(names(meta_anno)), names(meta_anno), skip_absent=TRUE)
+    # Normalise to lowercase for consistent downstream matching
+    setnames(meta_anno, old = names(meta_anno), new = tolower(names(meta_anno)), skip_absent = TRUE)
     
     # --- Rename potential conflicting 'unit' column immediately ---
     if ("unit" %in% names(meta_anno)) {
@@ -1512,11 +1516,10 @@ if (!is.na(smoke_path) && file.exists(smoke_path)) {
       fread(smoke_path, sep = sepS, select = c("eid", SMK_COL), showProgress = FALSE)
     )
     smk[, eid := as.character(eid)]
-    # === 修改点：重命名并立即应用重编码 ===
-    setnames(smk, SMK_COL, "smoking_raw") # 先重命名为 raw
-    smk[, smoking := recode_smoking(smoking_raw)] # 创建已编码的 'smoking' 列
-    smk[, smoking_raw := NULL] # 丢弃 raw 列
-    # === 修改结束 ===
+    # Recode smoking immediately and drop the raw column to keep the table lean
+    setnames(smk, SMK_COL, "smoking_raw")
+    smk[, smoking := recode_smoking(smoking_raw)]
+    smk[, smoking_raw := NULL]
     smk <- unique(smk, by = "eid")
   } else {
     warning(sprintf("Smoking file present but missing required columns: need eid + %s; skipping smoking merge.", SMK_COL))
